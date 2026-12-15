@@ -3,6 +3,7 @@ name = "tissage_plaquettes"
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.88"
+license = "CC-BY-NC-SA-4.0"
 description = "Conception de motifs pour le tissage aux plaquettes (3, 4, 5 ou 6 trous)"
 
 [dependencies]

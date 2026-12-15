@@ -10,7 +10,9 @@ on:
 permissions:
   contents: read
 
-concurrency: release
+concurrency:
+  group: release
+  cancel-in-progress: true # la dernière version poussée l'emporte
 
 jobs:
   version:
@@ -43,7 +45,7 @@ jobs:
         run: |
           New-Item -ItemType Directory $env:NOM
           Copy-Item target/release/tissage_plaquettes.exe "$env:NOM/PGTP.exe"
-          Copy-Item README.md, exemples $env:NOM -Recurse
+          Copy-Item README.md, LICENSE, exemples $env:NOM -Recurse
           Compress-Archive $env:NOM "$env:NOM.zip"
       - uses: actions/upload-artifact@v7
         with:
@@ -69,7 +71,7 @@ jobs:
       - run: |
           mkdir "$NOM"
           cp target/release/tissage_plaquettes "$NOM/pgtp"
-          cp -r README.md exemples "$NOM/"
+          cp -r README.md LICENSE exemples "$NOM/"
           tar czf "$NOM.tar.gz" "$NOM"
       - name: La fenêtre s'ouvre et reste ouverte
         run: |
@@ -112,5 +114,9 @@ jobs:
           - **Linux (64-bit)**: extract the `.tar.gz` file, then run `./pgtp`.
 
           Keep the `exemples` folder next to the program. Click “English” in the top bar to change the language.
+
+          ---
+
+          Licence / License: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), © 2026 Norbert Trupiano.
           FIN
           gh release create "v$VERSION" paquets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PGTP ${VERSION%.0}" --notes-file notes.md
