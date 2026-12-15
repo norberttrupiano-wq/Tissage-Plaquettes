@@ -100,6 +100,25 @@ fn trait_epais(mesh: &mut Mesh, a: Pos2, b: Pos2, ep: f32, c: Color32) {
     mesh.add_triangle(i, i + 2, i + 3);
 }
 
+/// Bouton dessiné : une carte à `n` trous. Trou central plein s'il reçoit un fil d'âme, vide sinon.
+fn bouton_carte(ui: &mut egui::Ui, n: usize, ame: bool, choisi: bool, lg: Langue) -> egui::Response {
+    let (rep, p) = ui.allocate_painter(vec2(50.0, 50.0), Sense::click());
+    let nom = tr!(lg, "{} ({n} trous)", "{} ({n} holes)", nom_forme(n, lg));
+    rep.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, choisi, &nom));
+    let v = ui.visuals();
+    let fond = if choisi { v.selection.bg_fill } else if rep.hovered() { v.widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT };
+    p.rect_filled(rep.rect, 5.0, fond);
+    // Rayon, part du rayon où sont les trous, décalage qui centre la forme dans le bouton.
+    let (r, trous, bas) = match n { 3 => (24.0, 0.50, 5.5), 4 => (25.0, 0.62, 0.0), 5 => (21.5, 0.62, 1.5), _ => (21.5, 0.64, 0.0) };
+    let centre = rep.rect.center() + vec2(0.0, bas);
+    let pointe = if n == 4 { 45.0 } else { 90.0f32 };
+    let sommet = |k: usize, r: f32| { let a = (pointe + k as f32 * 360.0 / n as f32).to_radians(); centre + vec2(a.cos(), -a.sin()) * r };
+    p.add(egui::Shape::convex_polygon((0..n).rev().map(|k| sommet(k, r)).collect(), Color32::WHITE, Stroke::new(2.5_f32, ENCRE)));
+    for k in 0..n { p.circle_filled(sommet(k, r * trous), 3.0, ENCRE); }
+    if ame { p.circle_filled(centre, 3.0, ENCRE); } else { p.circle_stroke(centre, 2.5, Stroke::new(1.0_f32, Color32::from_gray(150))); }
+    rep.on_hover_text(nom)
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_theme(egui::Theme::Light);
@@ -281,15 +300,17 @@ impl App {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.menu_button(lg.t("Nouveau", "New"), |ui| {
-                    for n in 3..=6 {
-                        if ui.button(tr!(lg, "{} ({n} trous)", "{} ({n} holes)", nom_forme(n, lg))).clicked() {
-                            let mut m = Motif::nouveau(n, self.motif.cartes.len());
-                            m.ame = self.motif.ame;
-                            m.nom = lg.t("Sans titre", "Untitled").into();
-                            self.demander(Action::Charger(Box::new(m)), ctx);
-                            ui.close();
+                    ui.horizontal(|ui| {
+                        for n in 3..=6 {
+                            if bouton_carte(ui, n, self.motif.ame, false, lg).clicked() {
+                                let mut m = Motif::nouveau(n, self.motif.cartes.len());
+                                m.ame = self.motif.ame;
+                                m.nom = lg.t("Sans titre", "Untitled").into();
+                                self.demander(Action::Charger(Box::new(m)), ctx);
+                                ui.close();
+                            }
                         }
-                    }
+                    });
                 });
                 ui.menu_button(lg.t("Exemples", "Examples"), |ui| {
                     for e in Exemple::TOUS {
@@ -441,8 +462,9 @@ impl App {
         let lg = self.langue;
         let m = &mut self.motif;
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
             for n in 3..=6 {
-                if ui.selectable_label(m.nb_trous == n, nom_forme(n, lg)).on_hover_text(tr!(lg, "{n} trous", "{n} holes")).clicked() && m.nb_trous != n {
+                if bouton_carte(ui, n, m.ame, m.nb_trous == n, lg).clicked() && m.nb_trous != n {
                     m.nb_trous = n;
                     m.rayon_mm = rayon_conseille(n);
                 }
@@ -920,6 +942,29 @@ mod tests {
             app.suivre(ctx);
             app.conception(ctx);
         });
+    }
+
+    #[test]
+    fn clic_sur_les_cartes_dessinees() {
+        let ctx = egui::Context::default();
+        let mut app = App::avec(Motif::nouveau(4, 4));
+        for n in [5, 3, 6, 4] {
+            let mut ecran = |events| {
+                let r = Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0)));
+                ctx.run(egui::RawInput { screen_rect: r, events, ..Default::default() }, |ctx| { app.suivre(ctx); app.conception(ctx) }).shapes
+            };
+            for _ in 0..3 { ecran(vec![]); }
+            let pos = ecran(vec![]).iter().find_map(|s| match &s.shape {
+                egui::Shape::Path(t) if t.closed && t.points.len() == n && t.fill == Color32::WHITE => Some(s.shape.visual_bounding_rect().center()),
+                _ => None,
+            }).expect("carte non dessinée");
+            ecran(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                ecran(vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+            }
+            assert_eq!(app.motif.nb_trous, n);
+            assert_eq!(app.motif.rayon_mm, rayon_conseille(n));
+        }
     }
 
     #[test]
