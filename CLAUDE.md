@@ -22,6 +22,7 @@ plaquettes. Interface bilingue français/anglais ; commentaires et noms en fran�
 - Format de fichier : JSON, `version` 1. Incrémenter si la structure change.
 
 ## Matériel associé
+Fichiers STL et OpenSCAD dans `impression_3d/`, copiés de `D:\tissages\plaquettes` et `D:\tissages\metier`.
 Métier pour 8 cartes (poids et émerillon par carte), plaquettes OpenSCAD de 4 mm.
 Rayons des trous : 36, 38, 39, 42 mm pour 3, 4, 5, 6 trous.
 

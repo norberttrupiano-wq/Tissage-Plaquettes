@@ -30,9 +30,15 @@ Tests : `cargo test --release`
 - Langue : boutons « Français » et « English » dans la barre du haut. Le choix est gardé
   entre deux lancements et s'applique aussi à l'aide et à la fiche à imprimer.
 
+## Impression 3D
+
+Les plaquettes et le métier pour 8 cartes sont dans [impression_3d](impression_3d/README.md).
+
 ## English
 
 Pattern design for tablet (card) weaving with 3, 4, 5 or 6-hole cards, with or without a
 centre hole. Build and run with Rust 1.88 or later: `cargo run --release`. Click “English”
 in the top bar to switch the language; the choice is remembered. The help tab and the
 printable sheet are translated too.
+
+Printable cards and an 8-card loom are in [impression_3d](impression_3d/README.md#english).

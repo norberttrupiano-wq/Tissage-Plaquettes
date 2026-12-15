@@ -1,0 +1,3 @@
+# Fichiers 3D conservés à l'octet près
+*.stl -text
+*.scad -text
