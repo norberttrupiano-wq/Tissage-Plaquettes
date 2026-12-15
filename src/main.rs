@@ -127,7 +127,7 @@ impl App {
     }
 
     fn titrer(&self, ctx: &egui::Context) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.langue.t("Tissage aux plaquettes 1.0", "Tablet Weaving 1.0").into()));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.langue.programme().into()));
     }
 
     /// Change la langue et la garde pour les prochains lancements.
@@ -850,6 +850,8 @@ impl App {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(720.0);
+                ui.add_space(6.0);
+                ui.heading(lg.programme());
                 for (titre, t) in [
                     (lg.t("Écran de conception", "Design screen"), lg.t("Au centre, l'aperçu ; à droite, les passages, première ligne en bas ; en bas, l'enfilage ; à gauche, les couleurs et les outils. Avec « Choisir », un clic dans l'aperçu choisit une ligne. Avec AV, AR ou repos, il change la rotation, pour toute la ligne, un paquet ou une seule carte.", "The preview is in the centre; the picks are on the right, first row at the bottom; the threading is at the bottom; colours and tools are on the left. With “Select”, a click in the preview selects a row. With F, B or idle, it changes the turn, for the whole row, a pack or a single card.")),
                     (lg.t("Orientation des cartes", "Card orientation"), lg.t("Montez toutes les cartes avec le haut des chiffres gravés vers votre droite. Vus de ce côté, les trous se suivent dans le sens inverse des aiguilles d'une montre.", "Mount all cards with the top of the engraved numbers towards your right. Seen from that side, the holes follow each other anticlockwise.")),
@@ -905,7 +907,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 780.0]).with_min_inner_size([900.0, 560.0]),
         ..Default::default()
     };
-    eframe::run_native("Tissage aux plaquettes 1.0", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("PGTP 1.0", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 
 #[cfg(test)]
@@ -977,7 +979,7 @@ mod tests {
                 sortie.shapes.iter().for_each(|s| textes(&s.shape, &mut vus));
             }
         }
-        for attendu in ["Card threading", "Forward", "Pick done", "Card orientation"] { assert!(vus.iter().any(|t| t == attendu), "{attendu}"); }
+        for attendu in ["Card threading", "Forward", "Pick done", "Card orientation", "PGTP 1.0 – Tablet Weaving Management Program"] { assert!(vus.iter().any(|t| t == attendu), "{attendu}"); }
         for t in vus.iter().filter(|t| *t != "Français") {
             let francais = t.contains(|c| "éèêàçùôîÉÀ«»".contains(c)) || t.contains(" : ")
                 || t.split(|c: char| !c.is_alphabetic()).any(|m| ["carte", "cartes", "trou", "trous", "fil", "fils", "ligne", "toutes", "avant", "passage", "AV", "AR"].contains(&m));

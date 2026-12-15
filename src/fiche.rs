@@ -79,9 +79,9 @@ Cards mounted with the top of the engraved numbers towards the right. S: seen fr
     }
     let n = m.total().min(120);
     h.push_str(&tr!(lg,
-        "</table><h2>Aperçu ({n} passages, le début est en bas)</h2><div class=\"faces\"><div>Endroit<br>{}</div><div>Envers<br>{}</div></div></html>",
-        "</table><h2>Preview ({n} picks, the start is at the bottom)</h2><div class=\"faces\"><div>Front<br>{}</div><div>Back<br>{}</div></div></html>",
-        rendu::svg(m, sim, false, n, 16.0), rendu::svg(m, sim, true, n, 16.0)));
+        "</table><h2>Aperçu ({n} passages, le début est en bas)</h2><div class=\"faces\"><div>Endroit<br>{}</div><div>Envers<br>{}</div></div><p><small>{}</small></p></html>",
+        "</table><h2>Preview ({n} picks, the start is at the bottom)</h2><div class=\"faces\"><div>Front<br>{}</div><div>Back<br>{}</div></div><p><small>{}</small></p></html>",
+        rendu::svg(m, sim, false, n, 16.0), rendu::svg(m, sim, true, n, 16.0), lg.programme()));
     h
 }
 
@@ -99,7 +99,7 @@ mod tests {
                 m.nom = "Essai <1> & \"2\"".into();
                 m.cartes[0].fils[1] = None;
                 let h = html(&m, &m.simuler(), Langue::Francais);
-                assert!(h.contains("Essai &lt;1&gt;") && h.ends_with("</html>") && !h.contains("NaN"));
+                assert!(h.contains("Programme de Gestion de Tissage avec Plaquettes") && h.contains("Essai &lt;1&gt;") && h.ends_with("</html>") && !h.contains("NaN"));
                 let en = html(&m, &m.simuler(), Langue::Anglais);
                 assert!(en.contains("<html lang=\"en\">") && en.contains("Threads to prepare") && en.ends_with("</html>"));
                 assert!(!en.contains(|c| "éèêàçùâÉÀ«»".contains(c)) && !en.contains(" : "));

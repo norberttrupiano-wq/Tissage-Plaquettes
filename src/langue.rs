@@ -15,6 +15,11 @@ impl Langue {
         match self { Langue::Francais => francais, Langue::Anglais => anglais }
     }
 
+    /// Sigle, version et nom complet du programme.
+    pub fn programme(self) -> &'static str {
+        self.t("PGTP 1.0 – Programme de Gestion de Tissage avec Plaquettes", "PGTP 1.0 – Tablet Weaving Management Program")
+    }
+
     fn code(self) -> &'static str { self.t("fr", "en") }
 
     /// Préférence enregistrée dans le dossier de réglages ; français par défaut.

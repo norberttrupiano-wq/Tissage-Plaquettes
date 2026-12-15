@@ -1,4 +1,4 @@
-# Tissage aux plaquettes
+# PGTP – Programme de Gestion de Tissage avec Plaquettes
 
 Application Rust (eframe/egui 0.33) de conception de motifs pour le tissage aux
 plaquettes. Interface bilingue français/anglais ; commentaires et noms en français.

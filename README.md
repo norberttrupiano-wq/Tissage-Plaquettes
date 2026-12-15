@@ -1,4 +1,6 @@
-# Tissage aux plaquettes 1.0
+# PGTP 1.0
+
+**Programme de Gestion de Tissage avec Plaquettes** (Tablet Weaving Management Program)
 
 Conception de motifs pour cartes à 3, 4, 5 ou 6 trous, avec ou sans trou central.
 
