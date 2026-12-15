@@ -30,6 +30,10 @@ Rayons des trous : 36, 38, 39, 42 mm pour 3, 4, 5, 6 trous.
 `cargo run --release`, `cargo test --release`.
 `TISSAGE_SORTIE=dossier cargo test` conserve des fiches et motifs d'essai.
 
+## Publier une version
+Changer `version` dans `Cargo.toml` (et le nom affiché dans `src/langue.rs`), puis pousser sur `main` :
+`.github/workflows/release.yml` teste, compile Windows et Linux et crée la release `vX.Y.Z`.
+
 ## Limites connues
 - Aperçu : recouvrement des points isolés par les longs flottés = approximation.
 - Non testé ici : Windows, et les boîtes de dialogue de fichiers.

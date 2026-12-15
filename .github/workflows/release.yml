@@ -1,0 +1,116 @@
+# Publie une release Windows + Linux quand la version de Cargo.toml n'a pas encore d'étiquette.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      nouvelle: ${{ steps.v.outputs.nouvelle }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v"; then n=non; else n=oui; fi
+          echo "nouvelle=$n" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    if: needs.version.outputs.nouvelle == 'oui'
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static # aucun composant Visual C++ à installer
+      NOM: PGTP-${{ needs.version.outputs.version }}-windows
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory $env:NOM
+          Copy-Item target/release/tissage_plaquettes.exe "$env:NOM/PGTP.exe"
+          Copy-Item README.md, exemples $env:NOM -Recurse
+          Compress-Archive $env:NOM "$env:NOM.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: PGTP-*.zip
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    if: needs.version.outputs.nouvelle == 'oui'
+    runs-on: ubuntu-22.04 # version ancienne : le programme tourne aussi sur les plus récentes
+    env:
+      NOM: PGTP-${{ needs.version.outputs.version }}-linux-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev \
+            libxcb1-dev libx11-dev libxcursor1 libxi6 libxrandr2 libgl1-mesa-dri libgl1 libegl1 xvfb
+      - run: rustup update stable
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: |
+          mkdir "$NOM"
+          cp target/release/tissage_plaquettes "$NOM/pgtp"
+          cp -r README.md exemples "$NOM/"
+          tar czf "$NOM.tar.gz" "$NOM"
+      - name: La fenêtre s'ouvre et reste ouverte
+        run: |
+          code=0
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" timeout 15 "$NOM/pgtp" exemples/pentagone_paquets.json || code=$?
+          test "$code" = 124
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: PGTP-*.tar.gz
+          if-no-files-found: error
+
+  publier:
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: paquets
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cat > notes.md <<'FIN'
+          **PGTP – Programme de Gestion de Tissage avec Plaquettes**
+
+          - **Windows 10/11 (64 bits)** : décompresser le fichier `.zip`, puis lancer `PGTP.exe`. Le programme n'est pas signé : si Windows affiche un avertissement, choisir « Informations complémentaires », puis « Exécuter quand même ».
+          - **Linux (64 bits)** : décompresser le fichier `.tar.gz`, puis lancer `./pgtp`.
+
+          Garder le dossier `exemples` à côté du programme.
+
+          ---
+
+          **PGTP – Tablet Weaving Management Program**
+
+          - **Windows 10/11 (64-bit)**: extract the `.zip` file, then run `PGTP.exe`. The program is not signed: if Windows shows a warning, choose “More info”, then “Run anyway”.
+          - **Linux (64-bit)**: extract the `.tar.gz` file, then run `./pgtp`.
+
+          Keep the `exemples` folder next to the program. Click “English” in the top bar to change the language.
+          FIN
+          gh release create "v$VERSION" paquets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PGTP ${VERSION%.0}" --notes-file notes.md

@@ -4,6 +4,11 @@
 
 Conception de motifs pour cartes à 3, 4, 5 ou 6 trous, avec ou sans trou central.
 
+## Télécharger
+
+Les versions Windows et Linux sont dans les [releases](https://github.com/norberttrupiano-wq/Tissage-Plaquettes/releases).
+Décompresser, garder le dossier `exemples` à côté du programme, puis lancer `PGTP.exe` ou `./pgtp`.
+
 ## Compiler et lancer
 
 Rust 1.88 ou plus récent (`rustup update`), puis dans ce dossier :
@@ -35,6 +40,8 @@ Tests : `cargo test --release`
 Les plaquettes et le métier pour 8 cartes sont dans [impression_3d](impression_3d/README.md).
 
 ## English
+
+Windows and Linux builds are on the [releases](https://github.com/norberttrupiano-wq/Tissage-Plaquettes/releases) page.
 
 Pattern design for tablet (card) weaving with 3, 4, 5 or 6-hole cards, with or without a
 centre hole. Build and run with Rust 1.88 or later: `cargo run --release`. Click “English”
