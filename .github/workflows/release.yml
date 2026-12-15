@@ -17,6 +17,7 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
       nouvelle: ${{ steps.v.outputs.nouvelle }}
@@ -33,6 +34,7 @@ jobs:
     needs: version
     if: needs.version.outputs.nouvelle == 'oui'
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       RUSTFLAGS: -C target-feature=+crt-static # aucun composant Visual C++ à installer
       NOM: PGTP-${{ needs.version.outputs.version }}-windows
@@ -57,6 +59,7 @@ jobs:
     needs: version
     if: needs.version.outputs.nouvelle == 'oui'
     runs-on: ubuntu-22.04 # version ancienne : le programme tourne aussi sur les plus récentes
+    timeout-minutes: 30
     env:
       NOM: PGTP-${{ needs.version.outputs.version }}-linux-x86_64
     steps:
@@ -87,6 +90,7 @@ jobs:
   publier:
     needs: [version, windows, linux]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
