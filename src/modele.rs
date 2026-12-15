@@ -7,6 +7,7 @@
 //! - L'unité d'angle est le demi-pas : 180° / nombre de trous.
 //! - Enfilage S : vue de dessus, la carte penche comme « \ ». Z : comme « / ».
 
+use crate::{langue::Langue, tr};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_TROUS: usize = 6;
@@ -109,14 +110,14 @@ pub fn rayon_conseille(n: usize) -> f32 {
     [36.0, 38.0, 39.0, 42.0][n.clamp(3, 6) - 3]
 }
 
-pub fn nom_forme(n: usize) -> &'static str {
-    ["Triangle", "Carré", "Pentagone", "Hexagone"][n.clamp(3, 6) - 3]
+pub fn nom_forme(n: usize, lg: Langue) -> &'static str {
+    match n { ..=3 => "Triangle", 4 => lg.t("Carré", "Square"), 5 => lg.t("Pentagone", "Pentagon"), _ => lg.t("Hexagone", "Hexagon") }
 }
 
 /// Cartes tournant dans le sens `v`, regroupées : « 1-2, 6-9 ». « toutes » si aucune ne manque.
-pub fn plages(rot: &[i8], v: i8) -> String {
+pub fn plages(rot: &[i8], v: i8, lg: Langue) -> String {
     if !rot.is_empty() && rot.iter().all(|x| *x == v) {
-        return "toutes".into();
+        return lg.t("toutes", "all").into();
     }
     let mut groupes: Vec<(usize, usize)> = vec![];
     for c in (0..rot.len()).filter(|&c| rot[c] == v).map(|c| c + 1) {
@@ -328,8 +329,8 @@ impl Motif {
         self.rangs.truncate(MAX_RANGS);
     }
 
-    pub fn fraction(&self, demi: bool) -> String {
-        format!("1/{} de tour", if demi { 2 * self.nb_trous } else { self.nb_trous })
+    pub fn fraction(&self, demi: bool, lg: Langue) -> String {
+        tr!(lg, "1/{} de tour", "1/{} turn", if demi { 2 * self.nb_trous } else { self.nb_trous })
     }
 }
 
@@ -344,20 +345,27 @@ pub enum Exemple {
 }
 
 impl Exemple {
-    pub const TOUS: [(Exemple, &'static str); 6] = [
-        (Exemple::Diagonales, "Diagonales"),
-        (Exemple::Chevrons, "Chevrons"),
-        (Exemple::Losanges, "Losanges (aller-retour)"),
-        (Exemple::Paquets, "Paquets opposés"),
-        (Exemple::DemiPas, "Demi-pas"),
-        (Exemple::DoubleFace, "Damier double face (4 trous)"),
+    pub const TOUS: [Exemple; 6] = [
+        Exemple::Diagonales, Exemple::Chevrons, Exemple::Losanges,
+        Exemple::Paquets, Exemple::DemiPas, Exemple::DoubleFace,
     ];
+
+    pub fn nom(self, lg: Langue) -> &'static str {
+        match self {
+            Exemple::Diagonales => lg.t("Diagonales", "Diagonals"),
+            Exemple::Chevrons => "Chevrons",
+            Exemple::Losanges => lg.t("Losanges (aller-retour)", "Diamonds (there and back)"),
+            Exemple::Paquets => lg.t("Paquets opposés", "Opposed packs"),
+            Exemple::DemiPas => lg.t("Demi-pas", "Half steps"),
+            Exemple::DoubleFace => lg.t("Damier double face (4 trous)", "Double-face checks (4 holes)"),
+        }
+    }
 
     pub fn creer(self, n: usize, nc: usize, ame: bool) -> Motif {
         let n = if self == Exemple::DoubleFace { 4 } else { n };
         let mut m = Motif::nouveau(n, nc);
         m.ame = ame && self != Exemple::DoubleFace;
-        m.nom = Self::TOUS.iter().find(|e| e.0 == self).unwrap().1.into();
+        m.nom = self.nom(Langue::Francais).into();
         for (i, c) in m.cartes.iter_mut().enumerate() {
             c.fils = (0..MAX_TROUS).map(|k| Some(if k == 0 { 0 } else if k == 1 { 3 } else { 2 })).collect();
             c.ame = Some(1);
@@ -446,11 +454,12 @@ mod tests {
     #[test]
     fn plages_de_cartes() {
         let rot = [1, 1, -1, 1, 0, -1, -1, -1];
-        assert_eq!(plages(&rot, 1), "1-2, 4");
-        assert_eq!(plages(&rot, -1), "3, 6-8");
-        assert_eq!(plages(&rot, 0), "5");
-        assert_eq!(plages(&[1, 1], 1), "toutes");
-        assert_eq!(plages(&[1, 1], -1), "");
+        assert_eq!(plages(&rot, 1, Langue::Francais), "1-2, 4");
+        assert_eq!(plages(&rot, -1, Langue::Francais), "3, 6-8");
+        assert_eq!(plages(&rot, 0, Langue::Francais), "5");
+        assert_eq!(plages(&[1, 1], 1, Langue::Francais), "toutes");
+        assert_eq!(plages(&[1, 1], 1, Langue::Anglais), "all");
+        assert_eq!(plages(&[1, 1], -1, Langue::Francais), "");
     }
 
     #[test]
@@ -530,7 +539,7 @@ mod tests {
 
     #[test]
     fn fichier_aller_retour_et_reparation() {
-        for (e, _) in Exemple::TOUS {
+        for e in Exemple::TOUS {
             for n in 3..=6 {
                 for nc in [1, 2, 7, 60] {
                     let m = e.creer(n, nc, true);

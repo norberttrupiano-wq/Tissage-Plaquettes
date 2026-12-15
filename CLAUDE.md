@@ -1,13 +1,15 @@
 # Tissage aux plaquettes
 
 Application Rust (eframe/egui 0.33) de conception de motifs pour le tissage aux
-plaquettes. Interface, commentaires et noms en français.
+plaquettes. Interface bilingue français/anglais ; commentaires et noms en français.
 
 ## Structure
 - `src/modele.rs` : motif, simulation, exemples. Aucune dépendance à l'interface.
 - `src/rendu.rs` : géométrie des fils (hélices), commune à l'écran et au SVG.
 - `src/fiche.rs` : fiche HTML imprimable.
 - `src/main.rs` : interface.
+- `src/langue.rs` : français/anglais. Tout texte affiché passe par `lg.t("fr", "en")` ou
+  `tr!(lg, "fr {}", "en {}", …)`. Français par défaut.
 
 ## Conventions à ne pas casser (couvertes par les tests)
 - Cartes vues de la droite du tisserand ; angle 90° en haut, 0° côté opposé au tisserand.

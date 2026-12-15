@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod fiche;
+mod langue;
 mod modele;
 mod rendu;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind};
+use langue::Langue;
 use modele::*;
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,9 @@ enum Portee { Ensemble, Paquets, Individuel }
 enum Faces { Deux, Endroit, Envers }
 
 struct App {
+    langue: Langue,
+    /// Dossier où la langue est mémorisée.
+    reglages: Option<PathBuf>,
     motif: Motif,
     sim: Simulation,
     /// Dernier motif simulé : sert aussi à détecter les modifications.
@@ -99,12 +104,16 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_theme(egui::Theme::Light);
         let mut app = Self::avec(Exemple::Losanges.creer(5, 8, true));
+        app.reglages = langue::dossier_reglages();
+        app.langue = Langue::lire(app.reglages.as_deref());
+        app.titrer(&cc.egui_ctx);
         if let Some(f) = std::env::args_os().nth(1) { app.lire(Path::new(&f)); }
         app
     }
 
     fn avec(motif: Motif) -> Self {
         App {
+            langue: Langue::Francais, reglages: None,
             sim: motif.simuler(),
             calcule: motif.clone(),
             stable: motif.clone(),
@@ -115,6 +124,19 @@ impl App {
             outil: None, faces: Faces::Deux, grille: false, survol: None, couleur: Some(0), rang: 0, passage: 0, zoom: 20.0,
             chemin: None, message: String::new(), fermer: false, confirmer: None,
         }
+    }
+
+    fn titrer(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.langue.t("Tissage aux plaquettes 1.0", "Tablet Weaving 1.0").into()));
+    }
+
+    /// Change la langue et la garde pour les prochains lancements.
+    fn changer_langue(&mut self, choix: Langue, ctx: &egui::Context) {
+        self.langue = choix;
+        self.message.clear(); // écrit dans l'ancienne langue
+        self.titrer(ctx);
+        let ecrit = self.reglages.as_ref().map_or(Ok(()), |d| choix.enregistrer(d));
+        if let Err(e) = ecrit { self.message = tr!(choix, "Choix de la langue non mémorisé : {e}", "Language choice not remembered: {e}"); }
     }
 
     fn charger(&mut self, m: Motif, passage: usize) {
@@ -132,35 +154,39 @@ impl App {
 
     /// Renvoie vrai si le motif est bien chargé.
     fn lire(&mut self, f: &Path) -> bool {
+        let lg = self.langue;
         let lu = std::fs::read_to_string(f).map_err(|e| e.to_string())
             .and_then(|t| serde_json::from_str::<Fichier>(&t).map_err(|e| e.to_string()));
         match lu {
             Ok(x) if x.format == "tissage_plaquettes" && x.version == 1 => {
                 self.charger(x.motif, x.passage);
                 self.chemin = Some(f.into());
-                self.message = format!("Ouvert : {}", f.display());
+                self.message = tr!(lg, "Ouvert : {}", "Opened: {}", f.display());
                 return true;
             }
-            Ok(_) => self.message = "Ce fichier n'est pas un motif de cette version du programme.".into(),
-            Err(e) => self.message = format!("Lecture impossible : {e}"),
+            Ok(_) => self.message = lg.t("Ce fichier n'est pas un motif de cette version du programme.", "This file is not a pattern for this version of the program.").into(),
+            Err(e) => self.message = tr!(lg, "Lecture impossible : {e}", "Cannot read the file: {e}"),
         }
         false
     }
 
     fn ouvrir(&mut self) {
-        if let Some(f) = rfd::FileDialog::new().add_filter("Motif", &["json"]).pick_file() { self.lire(&f); }
+        let lg = self.langue;
+        if let Some(f) = rfd::FileDialog::new().add_filter(lg.t("Motif", "Pattern"), &["json"]).pick_file() { self.lire(&f); }
     }
 
     fn nom_fichier(&self, ext: &str) -> String {
+        let lg = self.langue;
         let n: String = self.motif.nom.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
-        format!("{}.{ext}", if n.trim().is_empty() { "motif" } else { n.trim() })
+        format!("{}.{ext}", if n.trim().is_empty() { lg.t("motif", "pattern") } else { n.trim() })
     }
 
     /// Renvoie vrai si le fichier est bien écrit.
     fn enregistrer(&mut self, sous: bool) -> bool {
+        let lg = self.langue;
         let f = match (&self.chemin, sous) {
             (Some(f), false) => f.clone(),
-            _ => match rfd::FileDialog::new().add_filter("Motif", &["json"]).set_file_name(self.nom_fichier("json")).save_file() {
+            _ => match rfd::FileDialog::new().add_filter(lg.t("Motif", "Pattern"), &["json"]).set_file_name(self.nom_fichier("json")).save_file() {
                 Some(f) => f,
                 None => return false,
             },
@@ -168,24 +194,25 @@ impl App {
         let x = Fichier { format: "tissage_plaquettes".into(), version: 1, motif: self.motif.clone(), passage: self.passage };
         match serde_json::to_string_pretty(&x).map_err(|e| e.to_string()).and_then(|t| std::fs::write(&f, t).map_err(|e| e.to_string())) {
             Ok(()) => {
-                self.message = format!("Enregistré : {}", f.display());
+                self.message = tr!(lg, "Enregistré : {}", "Saved: {}", f.display());
                 self.chemin = Some(f);
                 self.enregistre = (self.motif.clone(), self.passage);
                 true
             }
-            Err(e) => { self.message = format!("Enregistrement impossible : {e}"); false }
+            Err(e) => { self.message = tr!(lg, "Enregistrement impossible : {e}", "Cannot save: {e}"); false }
         }
     }
 
     fn exporter(&mut self) {
-        let Some(f) = rfd::FileDialog::new().add_filter("Page HTML", &["html"]).set_file_name(self.nom_fichier("html")).save_file() else { return };
-        match std::fs::write(&f, fiche::html(&self.motif, &self.sim)) {
+        let lg = self.langue;
+        let Some(f) = rfd::FileDialog::new().add_filter(lg.t("Page HTML", "HTML page"), &["html"]).set_file_name(self.nom_fichier("html")).save_file() else { return };
+        match std::fs::write(&f, fiche::html(&self.motif, &self.sim, lg)) {
             Ok(()) => {
                 let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
                 let _ = std::process::Command::new(cmd).arg(&f).spawn();
-                self.message = format!("Fiche créée : {} (à imprimer depuis le navigateur)", f.display());
+                self.message = tr!(lg, "Fiche créée : {} (à imprimer depuis le navigateur)", "Sheet created: {} (print it from the browser)", f.display());
             }
-            Err(e) => self.message = format!("Export impossible : {e}"),
+            Err(e) => self.message = tr!(lg, "Export impossible : {e}", "Cannot export: {e}"),
         }
     }
 
@@ -239,6 +266,7 @@ impl App {
     // ---------------------------------------------------------------- barre
 
     fn barre(&mut self, ctx: &egui::Context) {
+        let lg = self.langue;
         use egui::{Key, KeyboardShortcut as K, Modifiers as M};
         let (o, s, z, y) = ctx.input_mut(|i| (
             i.consume_shortcut(&K::new(M::COMMAND, Key::O)), i.consume_shortcut(&K::new(M::COMMAND, Key::S)),
@@ -252,20 +280,22 @@ impl App {
         egui::TopBottomPanel::top("barre").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.menu_button("Nouveau", |ui| {
+                ui.menu_button(lg.t("Nouveau", "New"), |ui| {
                     for n in 3..=6 {
-                        if ui.button(format!("{} ({n} trous)", nom_forme(n))).clicked() {
+                        if ui.button(tr!(lg, "{} ({n} trous)", "{} ({n} holes)", nom_forme(n, lg))).clicked() {
                             let mut m = Motif::nouveau(n, self.motif.cartes.len());
                             m.ame = self.motif.ame;
+                            m.nom = lg.t("Sans titre", "Untitled").into();
                             self.demander(Action::Charger(Box::new(m)), ctx);
                             ui.close();
                         }
                     }
                 });
-                ui.menu_button("Exemples", |ui| {
-                    for (e, nom) in Exemple::TOUS {
-                        if ui.button(nom).clicked() {
-                            let m = e.creer(self.motif.nb_trous, self.motif.cartes.len(), self.motif.ame);
+                ui.menu_button(lg.t("Exemples", "Examples"), |ui| {
+                    for e in Exemple::TOUS {
+                        if ui.button(e.nom(lg)).clicked() {
+                            let mut m = e.creer(self.motif.nb_trous, self.motif.cartes.len(), self.motif.ame);
+                            m.nom = e.nom(lg).into();
                             self.demander(Action::Charger(Box::new(m)), ctx);
                             ui.close();
                         }
@@ -273,7 +303,7 @@ impl App {
                     let fichiers = dossier_exemples().map(|d| lister_motifs(&d)).unwrap_or_default();
                     if !fichiers.is_empty() {
                         ui.separator();
-                        ui.weak("Dossier « exemples »");
+                        ui.weak(lg.t("Dossier « exemples »", "“exemples” folder"));
                         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                             for (nom, f) in fichiers {
                                 if ui.button(nom).clicked() {
@@ -284,16 +314,20 @@ impl App {
                         });
                     }
                 });
-                if ui.button("Ouvrir…").on_hover_text("Ctrl+O").clicked() { self.demander(Action::Ouvrir, ctx) }
-                if ui.button("Enregistrer").on_hover_text("Ctrl+S").clicked() { self.enregistrer(false); }
-                if ui.button("Enregistrer sous…").clicked() { self.enregistrer(true); }
-                if ui.button("Fiche à imprimer…").clicked() { self.exporter() }
+                if ui.button(lg.t("Ouvrir…", "Open…")).on_hover_text("Ctrl+O").clicked() { self.demander(Action::Ouvrir, ctx) }
+                if ui.button(lg.t("Enregistrer", "Save")).on_hover_text("Ctrl+S").clicked() { self.enregistrer(false); }
+                if ui.button(lg.t("Enregistrer sous…", "Save as…")).clicked() { self.enregistrer(true); }
+                if ui.button(lg.t("Fiche à imprimer…", "Printable sheet…")).clicked() { self.exporter() }
                 ui.separator();
-                if ui.add_enabled(!self.annuler.is_empty(), egui::Button::new("Annuler")).on_hover_text("Ctrl+Z").clicked() { self.defaire() }
-                if ui.add_enabled(!self.refaire.is_empty(), egui::Button::new("Rétablir")).on_hover_text("Ctrl+Y").clicked() { self.refaire() }
+                if ui.add_enabled(!self.annuler.is_empty(), egui::Button::new(lg.t("Annuler", "Undo"))).on_hover_text("Ctrl+Z").clicked() { self.defaire() }
+                if ui.add_enabled(!self.refaire.is_empty(), egui::Button::new(lg.t("Rétablir", "Redo"))).on_hover_text("Ctrl+Y").clicked() { self.refaire() }
                 ui.separator();
-                for (o, t) in [(Onglet::Conception, "Conception"), (Onglet::Tissage, "Tissage"), (Onglet::Aide, "Aide")] {
+                for (o, t) in [(Onglet::Conception, lg.t("Conception", "Design")), (Onglet::Tissage, lg.t("Tissage", "Weaving")), (Onglet::Aide, lg.t("Aide", "Help"))] {
                     ui.selectable_value(&mut self.onglet, o, egui::RichText::new(t).strong());
+                }
+                ui.separator();
+                for (choix, nom) in Langue::TOUTES {
+                    if ui.selectable_label(lg == choix, nom).clicked() && lg != choix { self.changer_langue(choix, ctx) }
                 }
             });
             ui.add_space(4.0);
@@ -301,25 +335,26 @@ impl App {
     }
 
     fn alertes(&mut self, ctx: &egui::Context) {
+        let lg = self.langue;
         egui::TopBottomPanel::bottom("alertes").show(ctx, |ui| {
             ui.add_space(3.0);
             let m = &self.motif;
             let mut liste: Vec<String> = vec![];
             if let Some(f) = self.sim.flottes.iter().max_by_key(|f| f.longueur) {
-                liste.push(format!("{} flotté(s) de plus de {} passages ; le plus long : {} passages {}, carte {}, trou {}, à partir du passage {}.",
-                    self.sim.flottes.len(), m.limite_flotte, f.longueur, if f.dessus { "dessus" } else { "dessous" }, f.carte + 1, f.trou + 1, f.debut + 1));
+                liste.push(tr!(lg, "{} flotté(s) de plus de {} passages ; le plus long : {} passages {}, carte {}, trou {}, à partir du passage {}.", "{} float(s) longer than {} picks; the longest: {} picks {}, card {}, hole {}, from pick {}.",
+                    self.sim.flottes.len(), m.limite_flotte, f.longueur, if f.dessus { lg.t("dessus", "on top") } else { lg.t("dessous", "underneath") }, f.carte + 1, f.trou + 1, f.debut + 1));
             }
             if let Some((c, t)) = self.sim.torsion.iter().enumerate().max_by(|a, b| a.1.1.abs().total_cmp(&b.1.1.abs())) {
                 if t.1.abs() > m.limite_torsion {
-                    liste.push(format!("Torsion : la carte {} atteint {:.1} tours. Laisser tourner l'émerillon ou ajouter le retour.", c + 1, t.1.abs()));
+                    liste.push(tr!(lg, "Torsion : la carte {} atteint {:.1} tours. Laisser tourner l'émerillon ou ajouter le retour.", "Twist: card {} reaches {:.1} turns. Let the swivel spin or add the return.", c + 1, t.1.abs()));
                 }
             }
             let mini = self.sim.foules.iter().map(|f| f.ecart).fold(f32::INFINITY, f32::min) * m.rayon_mm;
-            if mini < 20.0 { liste.push(format!("Foule étroite : {mini:.0} mm seulement à la carte.")); }
+            if mini < 20.0 { liste.push(tr!(lg, "Foule étroite : {mini:.0} mm seulement à la carte.", "Narrow shed: only {mini:.0} mm at the card.")); }
             if m.ame && !self.sim.ame_liee {
-                liste.push("Info : le fil d'âme ne croise pas la trame ; il est tenu par les fils enroulés autour. Foule « alternée » pour le lier.".into());
+                liste.push(lg.t("Info : le fil d'âme ne croise pas la trame ; il est tenu par les fils enroulés autour. Foule « alternée » pour le lier.", "Info: the core thread does not cross the weft; it is held by the threads wrapped around it. Use the “alternating” shed to bind it.").into());
             }
-            if liste.is_empty() { ui.label("Aucune alerte."); }
+            if liste.is_empty() { ui.label(lg.t("Aucune alerte.", "No warnings.")); }
             for a in liste {
                 let c = if a.starts_with("Info") { ui.visuals().weak_text_color() } else { ACCENT };
                 ui.colored_label(c, a);
@@ -332,7 +367,8 @@ impl App {
     // ------------------------------------------------------------- réglages
 
     fn palette(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Couleurs");
+        let lg = self.langue;
+        ui.strong(lg.t("Couleurs", "Colours"));
         let np = self.motif.palette.len();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
@@ -345,36 +381,37 @@ impl App {
                 p.rect_stroke(q, 4.0, Stroke::new(1.0_f32, Color32::from_gray(150)), StrokeKind::Inside);
                 p.text(q.center(), Align2::CENTER_CENTER, i.map_or("×".into(), |i| (i + 1).to_string()), FontId::proportional(13.0), contraste(fond));
                 if self.couleur == i { p.rect_stroke(rep.rect.shrink(1.0), 6.0, Stroke::new(2.5_f32, ACCENT), StrokeKind::Inside); }
-                rep.on_hover_text(i.map_or("Trou vide".into(), |i| format!("Fil {} : cliquer, puis poser dans la grille d'enfilage", i + 1)));
+                rep.on_hover_text(i.map_or(lg.t("Trou vide", "Empty hole").into(), |i| tr!(lg, "Fil {} : cliquer, puis poser dans la grille d'enfilage", "Thread {}: click, then place it in the threading grid", i + 1)));
             }
         });
         let m = &mut self.motif;
         ui.horizontal(|ui| {
             match self.couleur {
-                Some(i) if i < np => { ui.label(format!("Teinte du fil {}", i + 1)); ui.color_edit_button_srgb(&mut m.palette[i]); }
-                _ => { ui.label("Trou vide choisi"); }
+                Some(i) if i < np => { ui.label(tr!(lg, "Teinte du fil {}", "Colour of thread {}", i + 1)); ui.color_edit_button_srgb(&mut m.palette[i]); }
+                _ => { ui.label(lg.t("Trou vide choisi", "Empty hole selected")); }
             }
         });
         ui.horizontal(|ui| {
-            if ui.add_enabled(np < 12, egui::Button::new("Ajouter")).clicked() { m.palette.push([150, 150, 150]); self.couleur = Some(np); }
-            if ui.add_enabled(np > 1, egui::Button::new("Retirer")).on_hover_text("Retire la dernière couleur").clicked() { m.palette.pop(); }
+            if ui.add_enabled(np < 12, egui::Button::new(lg.t("Ajouter", "Add"))).clicked() { m.palette.push([150, 150, 150]); self.couleur = Some(np); }
+            if ui.add_enabled(np > 1, egui::Button::new(lg.t("Retirer", "Remove"))).on_hover_text(lg.t("Retire la dernière couleur", "Removes the last colour")).clicked() { m.palette.pop(); }
             ui.separator();
-            ui.label("Trame");
+            ui.label(lg.t("Trame", "Weft"));
             ui.color_edit_button_srgb(&mut m.trame);
         });
     }
 
     fn outils(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Rotations");
+        let lg = self.langue;
+        ui.strong(lg.t("Rotations", "Turns"));
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.outil, None, "Choisir").on_hover_text("Un clic choisit la ligne sans rien changer");
-            for (v, t) in [(1, "AV avant"), (-1, "AR arrière"), (0, "– repos")] {
-                ui.selectable_value(&mut self.outil, Some(v), t).on_hover_text("Cliquer ou glisser dans l'aperçu ou dans la grille");
+            ui.selectable_value(&mut self.outil, None, lg.t("Choisir", "Select")).on_hover_text(lg.t("Un clic choisit la ligne sans rien changer", "A click selects the row without changing anything"));
+            for (v, t) in [(1, lg.t("AV avant", "F forward")), (-1, lg.t("AR arrière", "B backward")), (0, lg.t("– repos", "– idle"))] {
+                ui.selectable_value(&mut self.outil, Some(v), t).on_hover_text(lg.t("Cliquer ou glisser dans l'aperçu ou dans la grille", "Click or drag in the preview or in the grid"));
             }
         });
         if self.outil.is_some() {
             ui.horizontal_wrapped(|ui| {
-                for (p, t, aide) in [(Portee::Ensemble, "Ensemble", "Un clic règle toute la ligne"), (Portee::Paquets, "Par paquets", "Un clic règle les cartes du même paquet"), (Portee::Individuel, "Individuel", "Un clic règle une seule carte")] {
+                for (p, t, aide) in [(Portee::Ensemble, lg.t("Ensemble", "All"), lg.t("Un clic règle toute la ligne", "A click sets the whole row")), (Portee::Paquets, lg.t("Par paquets", "By pack"), lg.t("Un clic règle les cartes du même paquet", "A click sets the cards of the same pack")), (Portee::Individuel, lg.t("Individuel", "Single"), lg.t("Un clic règle une seule carte", "A click sets one card only"))] {
                     ui.selectable_value(&mut self.portee, p, t).on_hover_text(aide);
                 }
             });
@@ -382,37 +419,39 @@ impl App {
     }
 
     fn reglages(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| { ui.label("Nom"); ui.text_edit_singleline(&mut self.motif.nom); });
+        let lg = self.langue;
+        ui.horizontal(|ui| { ui.label(lg.t("Nom", "Name")); ui.text_edit_singleline(&mut self.motif.nom); });
         ui.separator();
         self.palette(ui);
         ui.separator();
         self.outils(ui);
         ui.separator();
-        egui::CollapsingHeader::new("Cartes").default_open(true).show(ui, |ui| self.reglages_cartes(ui));
-        egui::CollapsingHeader::new("Répétitions et alertes").show(ui, |ui| {
+        egui::CollapsingHeader::new(lg.t("Cartes", "Cards")).default_open(true).show(ui, |ui| self.reglages_cartes(ui));
+        egui::CollapsingHeader::new(lg.t("Répétitions et alertes", "Repeats and warnings")).show(ui, |ui| {
             let m = &mut self.motif;
             egui::Grid::new("lim").num_columns(2).show(ui, |ui| {
-                ui.label("Répétitions"); ui.add(egui::DragValue::new(&mut m.repetitions).range(1..=50)); ui.end_row();
-                ui.label("Flotté maximal"); ui.add(egui::DragValue::new(&mut m.limite_flotte).range(1..=50).suffix(" passages")); ui.end_row();
-                ui.label("Torsion maximale"); ui.add(egui::DragValue::new(&mut m.limite_torsion).range(0.5..=100.0).speed(0.1).suffix(" tours")); ui.end_row();
+                ui.label(lg.t("Répétitions", "Repeats")); ui.add(egui::DragValue::new(&mut m.repetitions).range(1..=50)); ui.end_row();
+                ui.label(lg.t("Flotté maximal", "Longest float")); ui.add(egui::DragValue::new(&mut m.limite_flotte).range(1..=50).suffix(lg.t(" passages", " picks"))); ui.end_row();
+                ui.label(lg.t("Torsion maximale", "Maximum twist")); ui.add(egui::DragValue::new(&mut m.limite_torsion).range(0.5..=100.0).speed(0.1).suffix(lg.t(" tours", " turns"))); ui.end_row();
             });
         });
     }
 
     fn reglages_cartes(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         let m = &mut self.motif;
         ui.horizontal_wrapped(|ui| {
             for n in 3..=6 {
-                if ui.selectable_label(m.nb_trous == n, nom_forme(n)).on_hover_text(format!("{n} trous")).clicked() && m.nb_trous != n {
+                if ui.selectable_label(m.nb_trous == n, nom_forme(n, lg)).on_hover_text(tr!(lg, "{n} trous", "{n} holes")).clicked() && m.nb_trous != n {
                     m.nb_trous = n;
                     m.rayon_mm = rayon_conseille(n);
                 }
             }
         });
-        ui.checkbox(&mut m.ame, "Trou central (fil d'âme)");
+        ui.checkbox(&mut m.ame, lg.t("Trou central (fil d'âme)", "Centre hole (core thread)"));
         let mut nc = m.cartes.len();
         ui.horizontal(|ui| {
-            ui.label("Nombre de cartes");
+            ui.label(lg.t("Nombre de cartes", "Number of cards"));
             ui.add(egui::DragValue::new(&mut nc).range(1..=MAX_CARTES));
             if ui.small_button("–").clicked() { nc = nc.saturating_sub(1).max(1) }
             if ui.small_button("+").clicked() { nc = (nc + 1).min(MAX_CARTES) }
@@ -422,27 +461,27 @@ impl App {
             m.cartes.resize(nc, modele);
         }
         ui.horizontal(|ui| {
-            ui.label("Départ");
-            ui.selectable_value(&mut m.pointe, false, "sur un côté");
-            ui.selectable_value(&mut m.pointe, true, "sur la pointe");
+            ui.label(lg.t("Départ", "Start"));
+            ui.selectable_value(&mut m.pointe, false, lg.t("sur un côté", "on a side"));
+            ui.selectable_value(&mut m.pointe, true, lg.t("sur la pointe", "on a point"));
         });
         ui.horizontal(|ui| {
-            ui.label("Foule");
-            let noms = [(Foule::Auto, "la plus ouverte"), (Foule::Basse, "basse"), (Foule::Haute, "haute"), (Foule::Alternee, "alternée")];
+            ui.label(lg.t("Foule", "Shed"));
+            let noms = [(Foule::Auto, lg.t("la plus ouverte", "widest")), (Foule::Basse, lg.t("basse", "low")), (Foule::Haute, lg.t("haute", "high")), (Foule::Alternee, lg.t("alternée", "alternating"))];
             egui::ComboBox::from_id_salt("foule").selected_text(noms.iter().find(|n| n.0 == m.foule).unwrap().1).show_ui(ui, |ui| {
                 for (f, n) in noms { ui.selectable_value(&mut m.foule, f, n); }
             });
         });
         ui.horizontal(|ui| {
-            ui.label("Rayon des trous");
+            ui.label(lg.t("Rayon des trous", "Hole radius"));
             ui.add(egui::DragValue::new(&mut m.rayon_mm).range(10.0..=100.0).speed(0.2).suffix(" mm"));
         });
         if let Some(f) = self.sim.foules.first() {
             let haut = (0..self.calcule.nb_trous).filter(|&k| self.calcule.dessus(&self.sim, 0, k, 0)).count();
-            ui.weak(format!("1er passage : {haut} fils dessus, {} dessous, ouverture {:.0} mm", self.calcule.nb_trous - haut, f.ecart * m.rayon_mm));
+            ui.weak(tr!(lg, "1er passage : {haut} fils dessus, {} dessous, ouverture {:.0} mm", "1st pick: {haut} threads on top, {} underneath, opening {:.0} mm", self.calcule.nb_trous - haut, f.ecart * m.rayon_mm));
             let autre = self.calcule.ouverture(1, 0).ecart;
             if autre > f.ecart * 1.1 {
-                ui.weak(format!("Départ {} : {:.0} mm", if m.pointe { "sur un côté" } else { "sur la pointe" }, autre * m.rayon_mm));
+                ui.weak(tr!(lg, "Départ {} : {:.0} mm", "Start {}: {:.0} mm", if m.pointe { lg.t("sur un côté", "on a side") } else { lg.t("sur la pointe", "on a point") }, autre * m.rayon_mm));
             }
         }
     }
@@ -450,16 +489,17 @@ impl App {
     // -------------------------------------------------------------- grilles
 
     fn outils_rangs(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         let m = &mut self.motif;
         let r = self.rang.min(m.rangs.len() - 1);
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Ligne {}", r + 1));
+            ui.label(tr!(lg, "Ligne {}", "Row {}", r + 1));
             let place = m.rangs.len() < MAX_RANGS;
-            if ui.add_enabled(place, egui::Button::new("Dupliquer")).clicked() { let x = m.rangs[r].clone(); m.rangs.insert(r + 1, x); self.rang = r + 1; }
-            if ui.add_enabled(m.rangs.len() > 1, egui::Button::new("Supprimer")).clicked() { m.rangs.remove(r); }
+            if ui.add_enabled(place, egui::Button::new(lg.t("Dupliquer", "Duplicate"))).clicked() { let x = m.rangs[r].clone(); m.rangs.insert(r + 1, x); self.rang = r + 1; }
+            if ui.add_enabled(m.rangs.len() > 1, egui::Button::new(lg.t("Supprimer", "Delete"))).clicked() { m.rangs.remove(r); }
             let mut demi = m.rangs.get(r).is_some_and(|x| x.demi);
-            if ui.checkbox(&mut demi, "Demi-pas").on_hover_text("Toutes les cartes tournent d'un demi-pas : elles passent du côté à la pointe, ou l'inverse").changed() { m.rangs[r].demi = demi; }
-            if ui.button("Ajouter le retour").on_hover_text("Ajoute les mêmes rotations en sens inverse : la torsion revient à zéro").clicked() { m.ajouter_retour() }
+            if ui.checkbox(&mut demi, lg.t("Demi-pas", "Half step")).on_hover_text(lg.t("Toutes les cartes tournent d'un demi-pas : elles passent du côté à la pointe, ou l'inverse", "All cards turn by half a step: they go from side to point, or the reverse")).changed() { m.rangs[r].demi = demi; }
+            if ui.button(lg.t("Ajouter le retour", "Add the return")).on_hover_text(lg.t("Ajoute les mêmes rotations en sens inverse : la torsion revient à zéro", "Adds the same turns in reverse: the twist goes back to zero")).clicked() { m.ajouter_retour() }
         });
     }
 
@@ -477,17 +517,18 @@ impl App {
 
     /// Tableau des passages : quelles cartes tourner dans chaque sens, première ligne en bas.
     fn tableau_passages(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         const NUM: f32 = 66.0;
         let texte = ui.visuals().text_color();
         let faible = ui.visuals().weak_text_color();
         let police = FontId::proportional(13.0);
         let m = &self.motif;
         let nr = m.rangs.len();
-        let mut sens = vec![(1i8, "Avant"), (-1, "Arrière")];
-        if m.rangs.iter().any(|r| r.rot.contains(&0)) { sens.push((0, "Repos")); }
+        let mut sens = vec![(1i8, lg.t("Avant", "Forward")), (-1, lg.t("Arrière", "Backward"))];
+        if m.rangs.iter().any(|r| r.rot.contains(&0)) { sens.push((0, lg.t("Repos", "Idle"))); }
         // Une colonne par sens, aussi large que son texte le plus long.
         let colonnes: Vec<(f32, &str, Vec<_>)> = sens.into_iter().map(|(v, titre)| {
-            let cases: Vec<_> = m.rangs.iter().map(|r| ui.painter().layout_no_wrap(plages(&r.rot, v), police.clone(), texte)).collect();
+            let cases: Vec<_> = m.rangs.iter().map(|r| ui.painter().layout_no_wrap(plages(&r.rot, v, lg), police.clone(), texte)).collect();
             (cases.iter().map(|g| g.size().x).fold(70.0, f32::max) + 18.0, titre, cases)
         }).collect();
         let large = (NUM + colonnes.iter().map(|c| c.0).sum::<f32>()).max(ui.available_width());
@@ -496,7 +537,7 @@ impl App {
             ui.vertical(|ui| {
                 let (rep, p) = ui.allocate_painter(vec2(large, LIG), Sense::hover());
                 let o = rep.rect.min;
-                p.text(pos2(o.x + 8.0, rep.rect.center().y), Align2::LEFT_CENTER, "Ligne", police.clone(), faible);
+                p.text(pos2(o.x + 8.0, rep.rect.center().y), Align2::LEFT_CENTER, lg.t("Ligne", "Row"), police.clone(), faible);
                 let mut x = o.x + NUM;
                 for (l, titre, _) in &colonnes {
                     p.text(pos2(x, rep.rect.center().y), Align2::LEFT_CENTER, titre, police.clone(), faible);
@@ -528,6 +569,7 @@ impl App {
 
     /// Grille des rotations : première ligne en bas, comme le tissu.
     fn grille_rotations(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         let nc = self.motif.cartes.len();
         let nr = self.motif.rangs.len();
         let (rep, p) = ui.allocate_painter(vec2(MARGE + nc as f32 * COL + 4.0, nr as f32 * LIG + 2.0), Sense::click_and_drag());
@@ -549,18 +591,19 @@ impl App {
             if y > visible.bottom() || y + LIG < visible.top() { continue; }
             let titre = Rect::from_min_size(pos2(o.x, y), vec2(MARGE - 4.0, LIG - 1.0));
             if r == self.rang { p.rect_filled(titre, 3.0, CHOISI); }
-            p.text(titre.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}{}", r + 1, if rang.demi { "  (½ pas)" } else { "" }), FontId::proportional(13.0), texte);
+            p.text(titre.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}{}", r + 1, if rang.demi { lg.t("  (½ pas)", "  (½ step)") } else { "" }), FontId::proportional(13.0), texte);
             for (c, &v) in rang.rot.iter().enumerate() {
                 let q = Rect::from_min_size(pos2(o.x + MARGE + c as f32 * COL, y), vec2(COL - 1.0, LIG - 1.0));
                 let fond = match v { 1 => AVANT, -1 => ARRIERE, _ => REPOS };
                 p.rect_filled(q, 2.0, fond);
                 p.rect_stroke(q, 2.0, Stroke::new(1.0_f32, Color32::from_gray(150)), StrokeKind::Inside);
-                p.text(q.center(), Align2::CENTER_CENTER, fiche::symbole(v), FontId::proportional(12.0), contraste(fond));
+                p.text(q.center(), Align2::CENTER_CENTER, fiche::symbole(v, lg), FontId::proportional(12.0), contraste(fond));
             }
         }
     }
 
     fn grille_enfilage(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         let nc = self.motif.cartes.len();
         let n = self.motif.nb_trous;
         let na = n + self.motif.ame as usize;
@@ -587,8 +630,8 @@ impl App {
         let m = &self.motif;
         for l in 0..lignes {
             let y = o.y + l as f32 * LIG;
-            let titre = if l == 0 { "Carte".into() } else if l <= n { format!("Trou {l}") } else if l <= na { "Centre".into() }
-                else { ["Enfilage", "Trou en haut", "Paquet", "Torsion nette"][l - na - 1].to_string() };
+            let titre = if l == 0 { lg.t("Carte", "Card").into() } else if l <= n { tr!(lg, "Trou {l}", "Hole {l}") } else if l <= na { lg.t("Centre", "Centre").into() }
+                else { [lg.t("Enfilage", "Threading"), lg.t("Trou en haut", "Hole on top"), lg.t("Paquet", "Pack"), lg.t("Torsion nette", "Net twist")][l - na - 1].to_string() };
             p.text(pos2(o.x + MARGE - 10.0, y + LIG / 2.0), Align2::RIGHT_CENTER, titre, FontId::proportional(13.0), texte);
             for (c, carte) in m.cartes.iter().enumerate() {
                 let q = Rect::from_min_size(pos2(o.x + MARGE + c as f32 * COL, y), vec2(COL - 1.0, LIG - 1.0));
@@ -611,15 +654,16 @@ impl App {
                 p.text(q.center(), Align2::CENTER_CENTER, t, FontId::proportional(12.0), if fond == Color32::TRANSPARENT { texte } else { contraste(fond) });
             }
         }
-        rep.on_hover_text_at_pointer("Trous : poser la couleur choisie (on peut glisser).\nEnfilage, trou en haut, paquet : clic pour changer, clic droit pour revenir.");
+        rep.on_hover_text_at_pointer(lg.t("Trous : poser la couleur choisie (on peut glisser).\nEnfilage, trou en haut, paquet : clic pour changer, clic droit pour revenir.", "Holes: place the selected colour (you can drag).\nThreading, hole on top, pack: click to change, right-click to go back."));
     }
 
     fn apercu(&mut self, ui: &mut egui::Ui) {
+        let lg = self.langue;
         ui.horizontal_wrapped(|ui| {
-            for (f, t) in [(Faces::Deux, "Les deux faces"), (Faces::Endroit, "Endroit"), (Faces::Envers, "Envers")] { ui.selectable_value(&mut self.faces, f, t); }
+            for (f, t) in [(Faces::Deux, lg.t("Les deux faces", "Both sides")), (Faces::Endroit, lg.t("Endroit", "Front")), (Faces::Envers, lg.t("Envers", "Back"))] { ui.selectable_value(&mut self.faces, f, t); }
             ui.separator();
             ui.add(egui::Slider::new(&mut self.zoom, 6.0..=48.0).show_value(false).text("zoom"));
-            if let Some((q, c)) = self.survol { ui.weak(format!("Carte {}, passage {}, ligne {}", c + 1, q + 1, q % self.calcule.rangs.len() + 1)); }
+            if let Some((q, c)) = self.survol { ui.weak(tr!(lg, "Carte {}, passage {}, ligne {}", "Card {}, pick {}, row {}", c + 1, q + 1, q % self.calcule.rangs.len() + 1)); }
         });
         // Pendant cette image, le motif affiché est celui qui a été simulé.
         let m = &self.calcule;
@@ -679,7 +723,7 @@ impl App {
         });
         for (i, &envers) in faces.iter().enumerate() {
             let x = sortie.inner + gauche + i as f32 * pas + larg / 2.0;
-            pt.text(pos2(x, titres.rect.center().y), Align2::CENTER_CENTER, if envers { "Envers" } else { "Endroit" }, FontId::proportional(13.0), texte);
+            pt.text(pos2(x, titres.rect.center().y), Align2::CENTER_CENTER, if envers { lg.t("Envers", "Back") } else { lg.t("Endroit", "Front") }, FontId::proportional(13.0), texte);
         }
         if self.survol != vise { ui.ctx().request_repaint(); }
         self.survol = vise;
@@ -691,6 +735,7 @@ impl App {
     }
 
     fn conception(&mut self, ctx: &egui::Context) {
+        let lg = self.langue;
         egui::SidePanel::left("reglages").default_width(250.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { ui.add_space(6.0); self.reglages(ui) });
         });
@@ -699,15 +744,15 @@ impl App {
         let haut = voulu.min(ctx.available_rect().height() * 0.5);
         egui::TopBottomPanel::bottom("enfilage").exact_height(haut).show(ctx, |ui| {
             ui.add_space(4.0);
-            ui.strong("Enfilage des cartes");
+            ui.strong(lg.t("Enfilage des cartes", "Card threading"));
             egui::ScrollArea::both().id_salt("enf").auto_shrink([false, false]).show(ui, |ui| self.grille_enfilage(ui));
         });
         egui::SidePanel::right("passages").default_width(330.0).min_width(240.0).show(ctx, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.strong("Passages");
-                ui.selectable_value(&mut self.grille, false, "Tableau").on_hover_text("Les cartes à tourner dans chaque sens");
-                ui.selectable_value(&mut self.grille, true, "Grille").on_hover_text("Le sens de chaque carte, modifiable avec les outils de rotation");
+                ui.strong(lg.t("Passages", "Picks"));
+                ui.selectable_value(&mut self.grille, false, lg.t("Tableau", "Table")).on_hover_text(lg.t("Les cartes à tourner dans chaque sens", "The cards to turn in each direction"));
+                ui.selectable_value(&mut self.grille, true, lg.t("Grille", "Grid")).on_hover_text(lg.t("Le sens de chaque carte, modifiable avec les outils de rotation", "The direction of each card, editable with the turning tools"));
             });
             self.outils_rangs(ui);
             ui.separator();
@@ -723,6 +768,7 @@ impl App {
     // -------------------------------------------------------------- tissage
 
     fn tissage(&mut self, ctx: &egui::Context) {
+        let lg = self.langue;
         let total = self.motif.total();
         // Aucun bouton ne garde le focus : sinon Espace actionnerait le dernier cliqué.
         ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
@@ -737,36 +783,36 @@ impl App {
                 let fini = self.passage >= total;
                 let q = self.passage.min(total - 1); // passage à faire
                 let nr = m.rangs.len();
-                ui.heading(if fini { format!("Terminé : {total} passages tissés") } else { format!("Passage {} sur {total}", q + 1) });
-                ui.label(format!("Ligne {} du motif, répétition {} sur {}", q % nr + 1, q / nr + 1, m.repetitions));
+                ui.heading(if fini { tr!(lg, "Terminé : {total} passages tissés", "Finished: {total} picks woven") } else { tr!(lg, "Passage {} sur {total}", "Pick {} of {total}", q + 1) });
+                ui.label(tr!(lg, "Ligne {} du motif, répétition {} sur {}", "Pattern row {}, repeat {} of {}", q % nr + 1, q / nr + 1, m.repetitions));
                 ui.add(egui::ProgressBar::new(self.passage as f32 / total as f32).desired_height(8.0));
                 ui.add_space(8.0);
                 let mut aller = self.passage;
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(aller > 0, egui::Button::new("Revenir")).clicked() || (moins && aller > 0) { aller -= 1 }
-                    let b = egui::Button::new(egui::RichText::new("Passage fait").strong()).min_size(vec2(160.0, 34.0));
+                    if ui.add_enabled(aller > 0, egui::Button::new(lg.t("Revenir", "Go back"))).clicked() || (moins && aller > 0) { aller -= 1 }
+                    let b = egui::Button::new(egui::RichText::new(lg.t("Passage fait", "Pick done")).strong()).min_size(vec2(160.0, 34.0));
                     let r = ui.add_enabled(!fini, b);
                     if (r.clicked() || plus) && !fini { aller += 1 }
-                    if ui.button("Recommencer").clicked() { aller = 0 }
-                    ui.weak("Clavier : espace ou flèche droite pour avancer, flèche gauche pour revenir");
+                    if ui.button(lg.t("Recommencer", "Start over")).clicked() { aller = 0 }
+                    ui.weak(lg.t("Clavier : espace ou flèche droite pour avancer, flèche gauche pour revenir", "Keyboard: space or right arrow to move on, left arrow to go back"));
                 });
                 ui.add_space(12.0);
 
                 let rang = &m.rangs[q % nr];
-                let fr = m.fraction(rang.demi);
+                let fr = m.fraction(rang.demi, lg);
                 let consigne = if rang.rot.iter().all(|v| *v == rang.rot[0]) {
-                    match rang.rot[0] { 1 => format!("1. Toutes les cartes : {fr} en AVANT"), -1 => format!("1. Toutes les cartes : {fr} en ARRIÈRE"), _ => "1. Ne pas tourner".into() }
+                    match rang.rot[0] { 1 => tr!(lg, "1. Toutes les cartes : {fr} en AVANT", "1. All cards: {fr} FORWARD"), -1 => tr!(lg, "1. Toutes les cartes : {fr} en ARRIÈRE", "1. All cards: {fr} BACKWARD"), _ => lg.t("1. Ne pas tourner", "1. Do not turn").into() }
                 } else {
                     let liste = |v: i8| rang.rot.iter().enumerate().filter(|x| *x.1 == v).map(|x| (x.0 + 1).to_string()).collect::<Vec<_>>().join(", ");
                     let mut t = vec![];
-                    for (v, nom) in [(1, "AVANT"), (-1, "ARRIÈRE"), (0, "repos")] { let l = liste(v); if !l.is_empty() { t.push(format!("{nom} : {l}")) } }
-                    format!("1. Tourner de {fr}.  {}", t.join("   |   "))
+                    for (v, nom) in [(1, lg.t("AVANT", "FORWARD")), (-1, lg.t("ARRIÈRE", "BACKWARD")), (0, lg.t("repos", "idle"))] { let l = liste(v); if !l.is_empty() { t.push(tr!(lg, "{nom} : {l}", "{nom}: {l}")) } }
+                    tr!(lg, "1. Tourner de {fr}.  {}", "1. Turn by {fr}.  {}", t.join("   |   "))
                 };
                 ui.label(egui::RichText::new(consigne).size(20.0).color(ACCENT));
-                ui.label(egui::RichText::new("2. Vérifier les numéros du haut ci-dessous").size(16.0));
-                ui.label(egui::RichText::new(format!("3. Passer la trame {}", if q % 2 == 0 { "de droite à gauche" } else { "de gauche à droite" })).size(16.0));
+                ui.label(egui::RichText::new(lg.t("2. Vérifier les numéros du haut ci-dessous", "2. Check the top hole numbers below")).size(16.0));
+                ui.label(egui::RichText::new(tr!(lg, "3. Passer la trame {}", "3. Pass the weft {}", if q % 2 == 0 { lg.t("de droite à gauche", "from right to left") } else { lg.t("de gauche à droite", "from left to right") })).size(16.0));
                 ui.add_space(10.0);
-                ui.weak("Cartes après rotation, vues de la droite : tisserand à gauche, tissage vers la droite. Trait orange : passage de la trame.");
+                ui.weak(lg.t("Cartes après rotation, vues de la droite : tisserand à gauche, tissage vers la droite. Trait orange : passage de la trame.", "Cards after turning, seen from the right: weaver on the left, warp going away to the right. Orange line: path of the weft."));
                 ui.horizontal_wrapped(|ui| {
                     for c in 0..m.cartes.len() { self.dessin_carte(ui, c, q, rang.rot[c]); }
                 });
@@ -776,12 +822,13 @@ impl App {
     }
 
     fn dessin_carte(&self, ui: &mut egui::Ui, c: usize, q: usize, rot: i8) {
+        let lg = self.langue;
         let m = &self.calcule;
         let (rep, p) = ui.allocate_painter(vec2(132.0, 178.0), Sense::hover());
         let texte = ui.visuals().text_color();
         let centre = rep.rect.min + vec2(66.0, 82.0);
         let r = 42.0;
-        p.text(rep.rect.min + vec2(66.0, 10.0), Align2::CENTER_CENTER, format!("Carte {} ({:?})", c + 1, m.cartes[c].enfilage), FontId::proportional(13.0), texte);
+        p.text(rep.rect.min + vec2(66.0, 10.0), Align2::CENTER_CENTER, tr!(lg, "Carte {} ({:?})", "Card {} ({:?})", c + 1, m.cartes[c].enfilage), FontId::proportional(13.0), texte);
         let etat = self.sim.etats[q + 1][c] as f32;
         let pos = |k: usize, rayon: f32| { let a = m.angle(k, etat).to_radians(); centre + vec2(a.cos(), -a.sin()) * rayon };
         p.add(egui::Shape::convex_polygon((0..m.nb_trous).rev().map(|k| pos(k, r + 17.0)).collect(), match rot { 1 => AVANT, -1 => ARRIERE, _ => REPOS }, Stroke::new(1.5_f32, Color32::from_gray(110))));
@@ -795,23 +842,24 @@ impl App {
         for k in 0..m.nb_trous { trou(pos(k, r), m.cartes[c].fils[k], (k + 1).to_string()); }
         if m.ame { trou(centre, m.cartes[c].ame, "C".into()); }
         let haut: Vec<String> = (0..m.nb_trous).filter(|&k| m.dessus(&self.sim, c, k, q)).map(|k| (k + 1).to_string()).collect();
-        p.text(rep.rect.min + vec2(66.0, 152.0), Align2::CENTER_CENTER, format!("{}   haut : {}", fiche::symbole(rot), haut.join(" ")), FontId::proportional(14.0), texte);
+        p.text(rep.rect.min + vec2(66.0, 152.0), Align2::CENTER_CENTER, tr!(lg, "{}   haut : {}", "{}   top: {}", fiche::symbole(rot, lg), haut.join(" ")), FontId::proportional(14.0), texte);
     }
 
     fn aide(&self, ctx: &egui::Context) {
+        let lg = self.langue;
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(720.0);
                 for (titre, t) in [
-                    ("Écran de conception", "Au centre, l'aperçu ; à droite, les passages, première ligne en bas ; en bas, l'enfilage ; à gauche, les couleurs et les outils. Avec « Choisir », un clic dans l'aperçu choisit une ligne. Avec AV, AR ou repos, il change la rotation, pour toute la ligne, un paquet ou une seule carte."),
-                    ("Orientation des cartes", "Montez toutes les cartes avec le haut des chiffres gravés vers votre droite. Vus de ce côté, les trous se suivent dans le sens inverse des aiguilles d'une montre."),
-                    ("Avant, arrière", "AV : le haut de la carte s'éloigne de vous. AR : il revient vers vous. Un pas fait passer la carte d'un côté au suivant."),
-                    ("Enfilage S ou Z", "Vue de dessus, une carte S penche comme « \\ », une carte Z comme « / ». Avec une carte S, tourner en avant donne des fils qui penchent comme « \\ ». Attention : certains livres nomment S et Z d'après le fil et non la carte, donc à l'inverse."),
-                    ("Trou en haut", "C'est le trou placé en haut au départ. S'il y en a deux à la même hauteur, c'est celui de votre côté."),
-                    ("Paquets", "Donnez une lettre à chaque carte dans la grille d'enfilage, puis choisissez « Par paquets » pour tourner ensemble les cartes de même lettre."),
-                    ("Demi-pas", "La carte passe de la position « sur un côté » à la position « sur la pointe ». Toutes les cartes doivent alors tourner ensemble d'un demi-pas, sinon la trame n'a plus de passage commun. Chacune peut quand même aller en avant ou en arrière."),
-                    ("Foule", "Le programme prend d'habitude la plus grande ouverture. « Basse » et « haute » forcent un passage sous ou sur le centre quand il y a le choix. « Alternée » change à chaque passage, ce qui lie le fil d'âme."),
-                    ("Aperçu", "Chaque carte est dessinée comme une cordelette dont on suit les fils sur leur hélice. Le début du tissage est en bas. Le tassement réel dépend de la grosseur des fils et de la tension : tissez un échantillon."),
+                    (lg.t("Écran de conception", "Design screen"), lg.t("Au centre, l'aperçu ; à droite, les passages, première ligne en bas ; en bas, l'enfilage ; à gauche, les couleurs et les outils. Avec « Choisir », un clic dans l'aperçu choisit une ligne. Avec AV, AR ou repos, il change la rotation, pour toute la ligne, un paquet ou une seule carte.", "The preview is in the centre; the picks are on the right, first row at the bottom; the threading is at the bottom; colours and tools are on the left. With “Select”, a click in the preview selects a row. With F, B or idle, it changes the turn, for the whole row, a pack or a single card.")),
+                    (lg.t("Orientation des cartes", "Card orientation"), lg.t("Montez toutes les cartes avec le haut des chiffres gravés vers votre droite. Vus de ce côté, les trous se suivent dans le sens inverse des aiguilles d'une montre.", "Mount all cards with the top of the engraved numbers towards your right. Seen from that side, the holes follow each other anticlockwise.")),
+                    (lg.t("Avant, arrière", "Forward, backward"), lg.t("AV : le haut de la carte s'éloigne de vous. AR : il revient vers vous. Un pas fait passer la carte d'un côté au suivant.", "F: the top of the card moves away from you. B: it comes back towards you. One step takes the card from one side to the next.")),
+                    (lg.t("Enfilage S ou Z", "S or Z threading"), lg.t("Vue de dessus, une carte S penche comme « \\ », une carte Z comme « / ». Avec une carte S, tourner en avant donne des fils qui penchent comme « \\ ». Attention : certains livres nomment S et Z d'après le fil et non la carte, donc à l'inverse.", "Seen from above, an S card leans like “\\”, a Z card like “/”. With an S card, turning forward gives threads that lean like “\\”. Beware: some books name S and Z after the thread and not the card, so the other way round.")),
+                    (lg.t("Trou en haut", "Hole on top"), lg.t("C'est le trou placé en haut au départ. S'il y en a deux à la même hauteur, c'est celui de votre côté.", "This is the hole placed on top at the start. If two are at the same height, it is the one on your side.")),
+                    (lg.t("Paquets", "Packs"), lg.t("Donnez une lettre à chaque carte dans la grille d'enfilage, puis choisissez « Par paquets » pour tourner ensemble les cartes de même lettre.", "Give each card a letter in the threading grid, then choose “By pack” to turn the cards with the same letter together.")),
+                    (lg.t("Demi-pas", "Half step"), lg.t("La carte passe de la position « sur un côté » à la position « sur la pointe ». Toutes les cartes doivent alors tourner ensemble d'un demi-pas, sinon la trame n'a plus de passage commun. Chacune peut quand même aller en avant ou en arrière.", "The card goes from the “on a side” position to the “on a point” position. All cards must then turn by half a step together, otherwise the weft no longer has a common path. Each one can still go forward or backward.")),
+                    (lg.t("Foule", "Shed"), lg.t("Le programme prend d'habitude la plus grande ouverture. « Basse » et « haute » forcent un passage sous ou sur le centre quand il y a le choix. « Alternée » change à chaque passage, ce qui lie le fil d'âme.", "The program normally takes the widest opening. “Low” and “high” force a path below or above the centre when there is a choice. “Alternating” changes at every pick, which binds the core thread.")),
+                    (lg.t("Aperçu", "Preview"), lg.t("Chaque carte est dessinée comme une cordelette dont on suit les fils sur leur hélice. Le début du tissage est en bas. Le tassement réel dépend de la grosseur des fils et de la tension : tissez un échantillon.", "Each card is drawn as a cord whose threads are followed along their helix. The start of the weaving is at the bottom. The real density depends on thread thickness and tension: weave a sample.")),
                 ] {
                     ui.add_space(8.0);
                     ui.strong(titre);
@@ -824,6 +872,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let lg = self.langue;
         self.suivre(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.fermer && self.modifie() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -838,12 +887,12 @@ impl eframe::App for App {
             Onglet::Aide => self.aide(ctx),
         }
         if let Some(a) = self.confirmer.clone() {
-            egui::Window::new("Motif non enregistré").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.label("Les changements depuis le dernier enregistrement seront perdus.");
+            egui::Window::new(lg.t("Motif non enregistré", "Unsaved pattern")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.label(lg.t("Les changements depuis le dernier enregistrement seront perdus.", "Changes since the last save will be lost."));
                 ui.horizontal(|ui| {
-                    if ui.button("Enregistrer d'abord").clicked() && self.enregistrer(false) { self.confirmer = None; self.executer(a.clone(), ctx) }
-                    if ui.button("Continuer sans enregistrer").clicked() { self.confirmer = None; self.executer(a.clone(), ctx) }
-                    if ui.button("Annuler").clicked() { self.confirmer = None }
+                    if ui.button(lg.t("Enregistrer d'abord", "Save first")).clicked() && self.enregistrer(false) { self.confirmer = None; self.executer(a.clone(), ctx) }
+                    if ui.button(lg.t("Continuer sans enregistrer", "Continue without saving")).clicked() { self.confirmer = None; self.executer(a.clone(), ctx) }
+                    if ui.button(lg.t("Annuler", "Cancel")).clicked() { self.confirmer = None }
                 });
             });
         }
@@ -869,6 +918,71 @@ mod tests {
             app.suivre(ctx);
             app.conception(ctx);
         });
+    }
+
+    #[test]
+    fn clic_sur_la_langue() {
+        let dossier = std::env::temp_dir().join(format!("tissage_bouton_{}", std::process::id()));
+        let ctx = egui::Context::default();
+        let mut app = App::avec(Motif::nouveau(5, 4));
+        app.reglages = Some(dossier.clone());
+        for (choix, nom) in [(Langue::Anglais, "English"), (Langue::Francais, "Français")] {
+            let mut barre = |events| {
+                let ecran = Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0)));
+                ctx.run(egui::RawInput { screen_rect: ecran, events, ..Default::default() }, |ctx| app.barre(ctx)).shapes
+            };
+            for _ in 0..3 { barre(vec![]); }
+            let pos = barre(vec![]).iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == nom => Some(t.pos + vec2(5.0, 5.0)),
+                _ => None,
+            }).expect(nom);
+            barre(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                barre(vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+            }
+            assert_eq!(app.langue, choix);
+            assert_eq!(Langue::lire(Some(&dossier)), choix, "mémorisé pour le prochain lancement");
+        }
+        std::fs::remove_dir_all(dossier).unwrap();
+    }
+
+    /// En anglais, aucun texte affiché ne doit rester en français.
+    #[test]
+    fn interface_en_anglais() {
+        fn textes(s: &egui::Shape, v: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => v.push(t.galley.text().into()),
+                egui::Shape::Vec(l) => l.iter().for_each(|s| textes(s, v)),
+                _ => {}
+            }
+        }
+        let mut motif = Exemple::Paquets.creer(5, 8, true);
+        motif.rangs[2].rot[0] = 0;
+        motif.rangs[3].demi = true;
+        motif.limite_torsion = 0.5;
+        motif.nom = Exemple::Paquets.nom(Langue::Anglais).into();
+        let mut app = App::avec(motif);
+        (app.langue, app.outil) = (Langue::Anglais, Some(1));
+        let ctx = egui::Context::default();
+        let mut vus = vec![];
+        for (onglet, grille) in [(Onglet::Conception, false), (Onglet::Conception, true), (Onglet::Tissage, false), (Onglet::Aide, false)] {
+            (app.onglet, app.grille) = (onglet, grille);
+            for _ in 0..3 {
+                let ecran = Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 1400.0)));
+                let sortie = ctx.run(egui::RawInput { screen_rect: ecran, ..Default::default() }, |ctx| {
+                    app.barre(ctx);
+                    app.alertes(ctx);
+                    match onglet { Onglet::Conception => app.conception(ctx), Onglet::Tissage => app.tissage(ctx), Onglet::Aide => app.aide(ctx) }
+                });
+                sortie.shapes.iter().for_each(|s| textes(&s.shape, &mut vus));
+            }
+        }
+        for attendu in ["Card threading", "Forward", "Pick done", "Card orientation"] { assert!(vus.iter().any(|t| t == attendu), "{attendu}"); }
+        for t in vus.iter().filter(|t| *t != "Français") {
+            let francais = t.contains(|c| "éèêàçùôîÉÀ«»".contains(c)) || t.contains(" : ")
+                || t.split(|c: char| !c.is_alphabetic()).any(|m| ["carte", "cartes", "trou", "trous", "fil", "fils", "ligne", "toutes", "avant", "passage", "AV", "AR"].contains(&m));
+            assert!(!francais, "texte français : {t}");
+        }
     }
 
     /// Clique dans l'aperçu sur un passage et une carte donnés.
