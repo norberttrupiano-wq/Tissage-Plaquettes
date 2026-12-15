@@ -1,0 +1,17 @@
+[package]
+name = "tissage_plaquettes"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Conception de motifs pour le tissage aux plaquettes (3, 4, 5 ou 6 trous)"
+
+[dependencies]
+eframe = "0.33.3"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
