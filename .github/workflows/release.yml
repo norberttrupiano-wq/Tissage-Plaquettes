@@ -14,6 +14,10 @@ concurrency:
   group: release
   cancel-in-progress: true # la dernière version poussée l'emporte
 
+defaults:
+  run:
+    shell: bash # arrête aussi sur l'erreur d'une commande suivie de « | tee »
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -41,8 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable
-      - run: cargo test --release --locked
-      - run: cargo build --release --locked
+      - run: cargo test --release --locked 2>&1 | tee journal.txt
+      - run: cargo build --release --locked 2>&1 | tee journal.txt
       - shell: pwsh
         run: |
           New-Item -ItemType Directory $env:NOM
@@ -54,6 +58,11 @@ jobs:
           name: windows
           path: PGTP-*.zip
           if-no-files-found: error
+      - name: Résumé de l'erreur
+        if: failure()
+        run: |
+          fin=$(tail -n 25 journal.txt 2>/dev/null | tail -c 1500 | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Fin du journal::${fin:-erreur avant la compilation}"
 
   linux:
     needs: version
@@ -67,10 +76,10 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev \
-            libxcb1-dev libx11-dev libxcursor1 libxi6 libxrandr2 libgl1-mesa-dri libgl1 libegl1 xvfb
+            libxcb1-dev libx11-dev libxcursor1 libxi6 libxrandr2 libgl1-mesa-dri libgl1 libegl1 libx11-xcb1 xvfb xauth
       - run: rustup update stable
-      - run: cargo test --release --locked
-      - run: cargo build --release --locked
+      - run: cargo test --release --locked 2>&1 | tee journal.txt
+      - run: cargo build --release --locked 2>&1 | tee journal.txt
       - run: |
           mkdir "$NOM"
           cp target/release/tissage_plaquettes "$NOM/pgtp"
@@ -79,13 +88,20 @@ jobs:
       - name: La fenêtre s'ouvre et reste ouverte
         run: |
           code=0
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" timeout 15 "$NOM/pgtp" exemples/pentagone_paquets.json || code=$?
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" timeout 15 "$NOM/pgtp" exemples/pentagone_paquets.json > journal.txt 2>&1 || code=$?
+          echo "code de sortie : $code (124 attendu)" >> journal.txt
+          cat journal.txt
           test "$code" = 124
       - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: PGTP-*.tar.gz
           if-no-files-found: error
+      - name: Résumé de l'erreur
+        if: failure()
+        run: |
+          fin=$(tail -n 25 journal.txt 2>/dev/null | tail -c 1500 | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Fin du journal::${fin:-erreur avant la compilation}"
 
   publier:
     needs: [version, windows, linux]
