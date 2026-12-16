@@ -7,6 +7,8 @@
 Tout s'imprime à plat, sans support. Dimensions en mm. Les fichiers `.stl` sont prêts à
 imprimer ; les fichiers `.scad` sont les sources, à modifier avec [OpenSCAD](https://openscad.org).
 
+Budget à prévoir : [Estimation coût matière](Estimation_cout_matiere.md#français).
+
 ### Plaquettes (`plaquettes/`)
 
 Cartes à 3, 4, 5 ou 6 trous avec un trou central, numérotées sur la tranche par des
@@ -70,6 +72,8 @@ Texte complet : [LICENSE](../LICENSE).
 
 Everything prints flat, without supports. Dimensions in mm. The `.stl` files are ready to
 print; the `.scad` files are the sources, editable with [OpenSCAD](https://openscad.org).
+
+Budget: [Material cost estimate](Estimation_cout_matiere.md#english).
 
 ### Weaving cards (`plaquettes/`)
 
