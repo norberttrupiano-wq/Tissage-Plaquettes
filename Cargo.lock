@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "tissage_plaquettes"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "eframe",
  "rfd",

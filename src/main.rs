@@ -20,6 +20,10 @@ const ACCENT: Color32 = Color32::from_rgb(190, 80, 30);
 const CHOISI: Color32 = Color32::from_rgb(250, 222, 190);
 const ENCRE: Color32 = Color32::from_rgb(40, 38, 36);
 
+/// Formulaire ouvert par « Proposer une amélioration ».
+const FORMULAIRE: &str = "https://docs.google.com/forms/d/e/1FAIpQLScsT7VEP1ULswwKxtBQCyEZGuUnUKNR0IM06Jsh5weiOhv6jQ/viewform";
+const SITE: &str = "https://github.com/norberttrupiano-wq/Tissage-Plaquettes";
+
 #[derive(Clone, Copy, PartialEq)]
 enum Onglet { Conception, Tissage, Aide }
 
@@ -59,6 +63,8 @@ struct App {
     message: String,
     fermer: bool,
     confirmer: Option<Action>,
+    /// Fenêtre « À propos » ouverte.
+    a_propos: bool,
 }
 
 #[derive(Clone)]
@@ -141,7 +147,7 @@ impl App {
             annuler: vec![], refaire: vec![],
             onglet: Onglet::Conception, portee: Portee::Ensemble,
             outil: None, faces: Faces::Deux, grille: false, survol: None, couleur: Some(0), rang: 0, passage: 0, zoom: 20.0,
-            chemin: None, message: String::new(), fermer: false, confirmer: None,
+            chemin: None, message: String::new(), fermer: false, confirmer: None, a_propos: false,
         }
     }
 
@@ -346,6 +352,7 @@ impl App {
                 for (o, t) in [(Onglet::Conception, lg.t("Conception", "Design")), (Onglet::Tissage, lg.t("Tissage", "Weaving")), (Onglet::Aide, lg.t("Aide", "Help"))] {
                     ui.selectable_value(&mut self.onglet, o, egui::RichText::new(t).strong());
                 }
+                if ui.button(lg.t("À propos", "About")).clicked() { self.a_propos = true }
                 ui.separator();
                 for (choix, nom) in Langue::TOUTES {
                     if ui.selectable_label(lg == choix, nom).clicked() && lg != choix { self.changer_langue(choix, ctx) }
@@ -867,6 +874,41 @@ impl App {
         p.text(rep.rect.min + vec2(66.0, 152.0), Align2::CENTER_CENTER, tr!(lg, "{}   haut : {}", "{}   top: {}", fiche::symbole(rot, lg), haut.join(" ")), FontId::proportional(14.0), texte);
     }
 
+    fn fenetre_a_propos(&mut self, ctx: &egui::Context) {
+        let lg = self.langue;
+        egui::Window::new(lg.t("À propos de PGTP", "About PGTP")).id(egui::Id::new("a_propos")).open(&mut self.a_propos)
+            .collapsible(false).resizable(false).default_width(520.0).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.heading("PGTP 1.1");
+            ui.label(lg.t("Programme de Gestion de Tissage avec Plaquettes", "Tablet Weaving Management Program"));
+            ui.add_space(8.0);
+            ui.strong(lg.t("La genèse de PGTP", "How PGTP came about"));
+            for t in [
+                lg.t("PGTP est né en décembre 2026 d'une question : peut-on tisser avec des plaquettes pentagonales, à cinq trous ?",
+                    "PGTP was born in December 2026 from a question: can you weave with pentagonal cards, with five holes?"),
+                lg.t("Il en est sorti une première plaquette à imprimer en 3D, numérotée sur la tranche. Elle a ensuite reçu un trou central, pour un fil d'âme, et un petit métier pour huit cartes a été dessiné autour d'elle.",
+                    "It led to a first card to print in 3D, numbered on the edge. The card was then given a centre hole, for a core thread, and a small loom for eight cards was designed around it."),
+                lg.t("Il manquait un outil pour imaginer les motifs. J'ai donc voulu un programme qui accepte aussi bien les cartes à 3, 4, 5 ou 6 trous, et qui guide le tissage passage par passage. La disposition de son écran s'inspire d'un logiciel apprécié des tisseurs, Guntram's Tabletweaving Thingy.",
+                    "A tool to imagine the patterns was missing. So I wanted a program that works equally well with 3, 4, 5 or 6-hole cards, and that guides the weaving pick by pick. Its screen layout is inspired by a program weavers are fond of, Guntram's Tabletweaving Thingy."),
+                lg.t("PGTP a été développé avec l'aide de Claude, l'IA d'Anthropic. Je le partage pour que chacun puisse l'essayer et m'aider à l'améliorer.",
+                    "PGTP was developed with the help of Claude, Anthropic's AI. I am sharing it so that everyone can try it and help me improve it."),
+            ] {
+                ui.add_space(4.0);
+                ui.label(t);
+            }
+            ui.add_space(4.0);
+            ui.label("Norbert Trupiano");
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(egui::RichText::new(lg.t("Proposer une amélioration", "Suggest an improvement")).strong()).on_hover_text(lg.t("Ouvre un formulaire dans le navigateur", "Opens a form in the browser")).clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(FORMULAIRE));
+                }
+                ui.hyperlink_to(lg.t("Page du projet", "Project page"), SITE);
+            });
+            ui.add_space(4.0);
+            ui.weak(lg.t("Licence CC BY-NC-SA 4.0 : partage et modification permis en citant l'auteur, sans usage commercial.", "CC BY-NC-SA 4.0 licence: sharing and changes allowed with credit to the author, for non-commercial use."));
+        });
+    }
+
     fn aide(&self, ctx: &egui::Context) {
         let lg = self.langue;
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -910,6 +952,7 @@ impl eframe::App for App {
             Onglet::Tissage => self.tissage(ctx),
             Onglet::Aide => self.aide(ctx),
         }
+        self.fenetre_a_propos(ctx);
         if let Some(a) = self.confirmer.clone() {
             egui::Window::new(lg.t("Motif non enregistré", "Unsaved pattern")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 ui.label(lg.t("Les changements depuis le dernier enregistrement seront perdus.", "Changes since the last save will be lost."));
@@ -929,7 +972,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 780.0]).with_min_inner_size([900.0, 560.0]),
         ..Default::default()
     };
-    eframe::run_native("PGTP 1.0", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("PGTP 1.1", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 
 #[cfg(test)]
@@ -965,6 +1008,37 @@ mod tests {
             assert_eq!(app.motif.nb_trous, n);
             assert_eq!(app.motif.rayon_mm, rayon_conseille(n));
         }
+    }
+
+    #[test]
+    fn a_propos_ouvre_le_formulaire() {
+        let ctx = egui::Context::default();
+        let mut app = App::avec(Motif::nouveau(5, 4));
+        let mut ouverts = vec![];
+        for nom in ["À propos", "Proposer une amélioration"] {
+            let mut ecran = |events| {
+                let r = Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 560.0)));
+                let s = ctx.run(egui::RawInput { screen_rect: r, events, ..Default::default() }, |ctx| { app.barre(ctx); app.fenetre_a_propos(ctx) });
+                ouverts.extend(s.platform_output.commands.into_iter().filter_map(|c| match c { egui::OutputCommand::OpenUrl(u) => Some(u.url), _ => None }));
+                s.shapes
+            };
+            for _ in 0..3 { ecran(vec![]); }
+            fn chercher(s: &egui::Shape, nom: &str) -> Option<Pos2> {
+                match s {
+                    egui::Shape::Text(t) if t.galley.text() == nom => Some(t.pos + vec2(5.0, 5.0)),
+                    egui::Shape::Vec(v) => v.iter().find_map(|s| chercher(s, nom)),
+                    _ => None,
+                }
+            }
+            let pos = ecran(vec![]).iter().find_map(|s| chercher(&s.shape, nom)).expect(nom);
+            assert!(pos.y < 550.0, "{nom} : hors de la plus petite fenêtre");
+            ecran(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                ecran(vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+            }
+        }
+        assert!(app.a_propos);
+        assert_eq!(ouverts, [FORMULAIRE]);
     }
 
     #[test]
@@ -1010,6 +1084,7 @@ mod tests {
         motif.nom = Exemple::Paquets.nom(Langue::Anglais).into();
         let mut app = App::avec(motif);
         (app.langue, app.outil) = (Langue::Anglais, Some(1));
+        app.a_propos = true;
         let ctx = egui::Context::default();
         let mut vus = vec![];
         for (onglet, grille) in [(Onglet::Conception, false), (Onglet::Conception, true), (Onglet::Tissage, false), (Onglet::Aide, false)] {
@@ -1019,12 +1094,13 @@ mod tests {
                 let sortie = ctx.run(egui::RawInput { screen_rect: ecran, ..Default::default() }, |ctx| {
                     app.barre(ctx);
                     app.alertes(ctx);
+                    app.fenetre_a_propos(ctx);
                     match onglet { Onglet::Conception => app.conception(ctx), Onglet::Tissage => app.tissage(ctx), Onglet::Aide => app.aide(ctx) }
                 });
                 sortie.shapes.iter().for_each(|s| textes(&s.shape, &mut vus));
             }
         }
-        for attendu in ["Card threading", "Forward", "Pick done", "Card orientation", "PGTP 1.0 – Tablet Weaving Management Program"] { assert!(vus.iter().any(|t| t == attendu), "{attendu}"); }
+        for attendu in ["Card threading", "Forward", "Pick done", "Card orientation", "Suggest an improvement", "PGTP 1.1 – Tablet Weaving Management Program"] { assert!(vus.iter().any(|t| t == attendu), "{attendu}"); }
         for t in vus.iter().filter(|t| *t != "Français") {
             let francais = t.contains(|c| "éèêàçùôîÉÀ«»".contains(c)) || t.contains(" : ")
                 || t.split(|c: char| !c.is_alphabetic()).any(|m| ["carte", "cartes", "trou", "trous", "fil", "fils", "ligne", "toutes", "avant", "passage", "AV", "AR"].contains(&m));

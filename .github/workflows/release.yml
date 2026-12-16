@@ -121,6 +121,8 @@ jobs:
           cat > notes.md <<'FIN'
           **PGTP – Programme de Gestion de Tissage avec Plaquettes**
 
+          Nouveautés : fenêtre « À propos » avec la genèse de PGTP, et bouton « Proposer une amélioration » qui ouvre un formulaire de contact.
+
           - **Windows 10/11 (64 bits)** : décompresser le fichier `.zip`, puis lancer `PGTP.exe`. Le programme n'est pas signé : si Windows affiche un avertissement, choisir « Informations complémentaires », puis « Exécuter quand même ».
           - **Linux (64 bits)** : décompresser le fichier `.tar.gz`, puis lancer `./pgtp`.
 
@@ -129,6 +131,8 @@ jobs:
           ---
 
           **PGTP – Tablet Weaving Management Program**
+
+          What's new: an “About” window telling how PGTP came about, and a “Suggest an improvement” button that opens a contact form.
 
           - **Windows 10/11 (64-bit)**: extract the `.zip` file, then run `PGTP.exe`. The program is not signed: if Windows shows a warning, choose “More info”, then “Run anyway”.
           - **Linux (64-bit)**: extract the `.tar.gz` file, then run `./pgtp`.

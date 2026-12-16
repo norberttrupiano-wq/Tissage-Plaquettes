@@ -1,6 +1,6 @@
 [package]
 name = "tissage_plaquettes"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "CC-BY-NC-SA-4.0"

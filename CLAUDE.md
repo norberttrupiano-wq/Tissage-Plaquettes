@@ -31,7 +31,7 @@ Rayons des trous : 36, 38, 39, 42 mm pour 3, 4, 5, 6 trous.
 `TISSAGE_SORTIE=dossier cargo test` conserve des fiches et motifs d'essai.
 
 ## Publier une version
-Changer `version` dans `Cargo.toml` (et le nom affiché dans `src/langue.rs`), puis pousser sur `main` :
+Changer `version` dans `Cargo.toml` (et « PGTP X.Y » dans `src/langue.rs`, `src/main.rs`, `README.md`, et les nouveautés dans `release.yml`), puis pousser sur `main` :
 `.github/workflows/release.yml` teste, compile Windows et Linux et crée la release `vX.Y.Z`.
 
 ## Limites connues

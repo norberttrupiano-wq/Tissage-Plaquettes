@@ -1,4 +1,4 @@
-# PGTP 1.0
+# PGTP 1.1
 
 **Programme de Gestion de Tissage avec Plaquettes** (Tablet Weaving Management Program)
 
@@ -38,6 +38,8 @@ Tests : `cargo test --release`
 ## Impression 3D
 
 Les plaquettes et le métier pour 8 cartes sont dans [impression_3d](impression_3d/README.md).
+
+Une idée, une question ? Bouton « Proposer une amélioration » dans la fenêtre « À propos ».
 
 ## Licence
 
